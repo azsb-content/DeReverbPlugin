@@ -24,10 +24,10 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    int getNumPrograms() override                            { return 1; }
-    int getCurrentProgram() override                         { return 0; }
-    void setCurrentProgram (int) override                    {}
-    const juce::String getProgramName (int) override         { return {}; }
+    int getNumPrograms() override                             { return 1; }
+    int getCurrentProgram() override                          { return 0; }
+    void setCurrentProgram (int) override                     {}
+    const juce::String getProgramName (int) override          { return {}; }
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock& destData) override;
@@ -36,9 +36,10 @@ public:
     juce::AudioProcessorValueTreeState parameters;
 
 private:
-    static constexpr int fftOrder      = 11;            // 2048-point FFT
-    static constexpr int fftSize       = 1 << fftOrder; // 2048
-    static constexpr int hopSize       = fftSize / 4;   // 75% overlap (512)
+    // 4096-point FFT: ~11.7 Hz/bin @ 48 kHz, 75% overlap gives ~85 ms latency
+    static constexpr int fftOrder      = 12;
+    static constexpr int fftSize       = 1 << fftOrder; // 4096
+    static constexpr int hopSize       = fftSize / 4;   // 1024
     static constexpr int inFIFOLatency = fftSize - hopSize;
     static constexpr int numBins       = fftSize / 2 + 1;
 
@@ -47,21 +48,26 @@ private:
 
     struct ChannelState
     {
-        std::vector<float> inFIFO;          // sliding input window
-        std::vector<float> outAccum;        // overlap-add accumulator
-        std::vector<float> fftBuffer;       // 2 * fftSize workspace for FFT
-        std::vector<float> reverbEstimate;  // per-bin smoothed magnitude^2
+        std::vector<float> inFIFO;
+        std::vector<float> outAccum;
+        std::vector<float> fftBuffer;       // 2 * fftSize FFT workspace
+        std::vector<float> reverbEstimate;  // per-bin smoothed reverb energy
+        std::vector<float> gainBuffer;      // raw per-bin suppression gains
+        std::vector<float> smoothedGain;    // spectrally-smoothed gains (reduces musical noise)
         int inFIFOIndex = 0;
     };
 
     std::vector<ChannelState> channels;
 
-    void processFrame (ChannelState& ch, float amount, float decayCoeff, float floorGain);
+    void processFrame (ChannelState& ch, float reduction, float attackAlpha,
+                       float decayCoeff, int highFreqBin, float floorGain);
 
-    juce::AudioParameterFloat* amountParam  = nullptr;
-    juce::AudioParameterFloat* rtParam      = nullptr;
-    juce::AudioParameterFloat* dryWetParam  = nullptr;
-    juce::AudioParameterFloat* outGainParam = nullptr;
+    juce::AudioParameterFloat* reductionParam   = nullptr;
+    juce::AudioParameterFloat* sensitivityParam = nullptr;
+    juce::AudioParameterFloat* rtParam          = nullptr;
+    juce::AudioParameterFloat* highFreqParam    = nullptr;
+    juce::AudioParameterFloat* dryWetParam      = nullptr;
+    juce::AudioParameterFloat* outGainParam     = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DeReverbAudioProcessor)
 };
